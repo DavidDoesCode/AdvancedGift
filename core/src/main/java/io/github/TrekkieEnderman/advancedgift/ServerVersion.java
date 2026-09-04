@@ -19,10 +19,15 @@ package io.github.TrekkieEnderman.advancedgift;
 
 import org.bukkit.Bukkit;
 
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 public class ServerVersion {
 
     // Bukkit version is major.minor.revision. Until 1.21.x this was 1.x.y; from 26.1 it is year.minor.
     // Always compare with isAtLeast() so 26.2 is treated as newer than 1.21, not as "1.2".
+    // Paper 26.x strings look like 26.2.build.121-stable; only the leading numeric parts are used.
+    private static final Pattern VERSION_PATTERN = Pattern.compile("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?");
     private final int MAJOR;
     private final int MINOR;
     private final int REVISION;
@@ -30,11 +35,18 @@ public class ServerVersion {
     private static ServerVersion instance;
 
     private ServerVersion() {
-        // Grab the server version and try to parse it as integers.
-        String[] array = Bukkit.getServer().getBukkitVersion().split("-")[0].split("\\.");
-        MAJOR = Integer.parseInt(array[0]);
-        MINOR = Integer.parseInt(array[1]);
-        REVISION = array.length > 2 ? Integer.parseInt(array[2]) : 0; // Assign the third number from the string if it exists, else assign 0
+        String bukkitVersion = Bukkit.getServer().getBukkitVersion();
+        Matcher matcher = VERSION_PATTERN.matcher(bukkitVersion);
+        if (matcher.find()) {
+            MAJOR = Integer.parseInt(matcher.group(1));
+            MINOR = Integer.parseInt(matcher.group(2));
+            REVISION = matcher.group(3) != null ? Integer.parseInt(matcher.group(3)) : 0;
+        } else {
+            Bukkit.getLogger().warning("[AdvancedGift] Unable to parse Bukkit version '" + bukkitVersion + "'. Treating as 0.0.0.");
+            MAJOR = 0;
+            MINOR = 0;
+            REVISION = 0;
+        }
 
         // Get the NMS version if it exists, otherwise mark it as "unknown"
         String packageName = Bukkit.getServer().getClass().getPackage().getName();
