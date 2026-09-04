@@ -21,9 +21,8 @@ import org.bukkit.Bukkit;
 
 public class ServerVersion {
 
-    // The common version format is major.minor.revision
-    // I doubt I'll ever need to check the major version or the revision, but I'm including them anyway, just in case.
-    // 1.20.5 edit: Welp, thanks Mojang.
+    // Bukkit version is major.minor.revision. Until 1.21.x this was 1.x.y; from 26.1 it is year.minor.
+    // Always compare with isAtLeast() so 26.2 is treated as newer than 1.21, not as "1.2".
     private final int MAJOR;
     private final int MINOR;
     private final int REVISION;
@@ -61,5 +60,15 @@ public class ServerVersion {
 
     public static String getNMSVersion() {
         return instance.NMS;
+    }
+
+    public static boolean isAtLeast(int major, int minor) {
+        return isAtLeast(major, minor, 0);
+    }
+
+    public static boolean isAtLeast(int major, int minor, int revision) {
+        if (instance.MAJOR != major) return instance.MAJOR > major;
+        if (instance.MINOR != minor) return instance.MINOR > minor;
+        return instance.REVISION >= revision;
     }
 }

@@ -19,17 +19,14 @@ package io.github.TrekkieEnderman.advancedgift.commands.concrete;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import java.lang.reflect.Method;
 
 import io.github.TrekkieEnderman.advancedgift.AdvancedGift;
 import io.github.TrekkieEnderman.advancedgift.ServerVersion;
 import io.github.TrekkieEnderman.advancedgift.commands.SimpleCommand;
 import io.github.TrekkieEnderman.advancedgift.locale.Message;
 import io.github.TrekkieEnderman.advancedgift.locale.Translation;
-import me.Fupery.ArtMap.ArtMap;
-import me.Fupery.ArtMap.Painting.ArtistHandler;
 import net.md_5.bungee.api.chat.*;
-import org.apache.commons.lang.WordUtils;
-import org.apache.commons.lang.math.NumberUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
@@ -47,7 +44,6 @@ import com.meowj.langutils.lang.LanguageHelper;
 import org.jetbrains.annotations.NotNull;
 
 public class CommandGift extends SimpleCommand {
-    private final static char[] SPACE_DELIMITER = new char[]{' '};
     private final HashMap<UUID, Long> cooldown = new HashMap<>();
 
     public CommandGift(AdvancedGift plugin) {
@@ -99,7 +95,7 @@ public class CommandGift extends SimpleCommand {
                 ClickEvent clickEvent = new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, commandString);
 
                 if (builder.getCursor() != 0) builder.append(" ", ComponentBuilder.FormatRetention.NONE);
-                if (ServerVersion.getMinorVersion() < 12) {
+                if (!ServerVersion.isAtLeast(1, 12)) {
                     builder.append(textComponent.toLegacyText());
                 } else {
                     builder.append(textComponent);
@@ -117,7 +113,7 @@ public class CommandGift extends SimpleCommand {
 
         // Get ItemStack
         @SuppressWarnings("deprecation")
-        final ItemStack giftItem = (ServerVersion.getMinorVersion() < 9 ? senderInventory.getItemInHand() : senderInventory.getItemInMainHand()).clone();
+        final ItemStack giftItem = (!ServerVersion.isAtLeast(1, 9) ? senderInventory.getItemInHand() : senderInventory.getItemInMainHand()).clone();
         if (giftItem.getType() == Material.AIR) {
             sender.sendMessage(plugin.getPrefix() + Message.GIFT_EMPTY.translate());
             return false;
@@ -195,7 +191,7 @@ public class CommandGift extends SimpleCommand {
         if (amountInput.equalsIgnoreCase("all")) {
             return getTotalAmountHas(senderInventory, itemStack);
         }
-        return NumberUtils.toInt(amountInput);
+        return parseIntOrZero(amountInput);
     }
 
     private boolean canSendGift(final Player sender, final Player target, final ItemStack itemstack) {
@@ -229,22 +225,8 @@ public class CommandGift extends SimpleCommand {
             logGiftDenied(senderName, "permission 'advancedgift.gift.receive' is required to receive gifts.");
             return false;
         }
-        if (plugin.hasArtMap()) {
-            final ArtMap artMap = ArtMap.instance();
-            /* ArtMap has to be compiled and added locally for the IDE to refer to. */
-            if (artMap.getConfiguration().FORCE_ART_KIT) {
-                ArtistHandler artistHandler = artMap.getArtistHandler();
-                if (artistHandler.containsPlayer(sender)) {
-                    sender.sendMessage(plugin.getPrefix() + Message.GIFT_DENIED_GENERIC.translate());
-                    logGiftDenied(senderName, "ArtMap has force-artkit enabled and " + senderName + "is currently making an artmap.");
-                    return false;
-                } else if (artistHandler.containsPlayer(target)) {
-                    sender.sendMessage(plugin.getPrefix() + Message.TARGET_CANNOT_RECEIVE_GIFTS_CURRENTLY.translate(targetName));
-                    logGiftDenied(senderName, "ArtMap has force-artkit enabled and " + targetName + "is currently making an artmap.");
-                    return false;
-                }
-
-            }
+        if (plugin.hasArtMap() && isArtMapBlockingGift(sender, target, senderName, targetName)) {
+            return false;
         }
         if (plugin.getPlayerDataManager().containsUUID(targetUUID, "tg", null)) {
             sender.sendMessage(plugin.getPrefix() + Message.TARGET_NOT_ACCEPTING_GIFTS_CURRENTLY.translate(targetName));
@@ -355,7 +337,7 @@ public class CommandGift extends SimpleCommand {
             // TODO need a good and simple way to get a translated material name
             material = itemstack.getType().toString().replace("_", " ").toLowerCase();
         }
-        String itemDetails = WordUtils.capitalize(material, SPACE_DELIMITER);
+        String itemDetails = capitalizeWords(material);
 
         final boolean hasItemMeta = itemstack.hasItemMeta();
         final ItemMeta meta = itemstack.getItemMeta();
@@ -426,9 +408,9 @@ public class CommandGift extends SimpleCommand {
         logMessage(senderName + " gave " + targetName + " " + ChatColor.stripColor(itemDetails) + ".");
         if (itemstack.hasItemMeta()) {
             final ItemMeta itemmeta = itemstack.getItemMeta();
-            if (itemmeta.hasEnchants() || itemmeta.hasLore() || (ServerVersion.getMinorVersion() >= 11 && itemmeta.isUnbreakable())) {
+            if (itemmeta.hasEnchants() || itemmeta.hasLore() || (ServerVersion.isAtLeast(1, 11) && itemmeta.isUnbreakable())) {
                 logMessage("   More item info on " + senderName + "'s gift:");
-                if (ServerVersion.getMinorVersion() >= 11) {
+                if (ServerVersion.isAtLeast(1, 11)) {
                     if (itemmeta.isUnbreakable()) plugin.getLogger().info("   - Unbreakable");
                 }
                 if (itemmeta.hasLore()) {
@@ -442,7 +424,7 @@ public class CommandGift extends SimpleCommand {
                     final ArrayList<String> enchantmentList= new ArrayList<>();
                     for (Enchantment key : itemstack.getEnchantments().keySet()) {
                         String name;
-                        if (ServerVersion.getMinorVersion() < 13) {
+                        if (!ServerVersion.isAtLeast(1, 13)) {
                             switch(key.getName()) {
                                 case "ARROW_DAMAGE": name = "POWER"; break;
                                 case "ARROW_FIRE": name = "FLAME"; break;
@@ -488,8 +470,67 @@ public class CommandGift extends SimpleCommand {
 
     private void logGiftWarning(final String message) {logMessage("Warning: " + message);}
 
+    private boolean isArtMapBlockingGift(final Player sender, final Player target, final String senderName, final String targetName) {
+        try {
+            final Class<?> artMapClass = Class.forName("me.Fupery.ArtMap.ArtMap");
+            final Object artMap = artMapClass.getMethod("instance").invoke(null);
+            if (artMap == null) {
+                return false;
+            }
+            final Object configuration = artMapClass.getMethod("getConfiguration").invoke(artMap);
+            final boolean forceArtKit = configuration.getClass().getField("FORCE_ART_KIT").getBoolean(configuration);
+            if (!forceArtKit) {
+                return false;
+            }
+            final Object artistHandler = artMapClass.getMethod("getArtistHandler").invoke(artMap);
+            final Method containsPlayer = artistHandler.getClass().getMethod("containsPlayer", Player.class);
+            if (Boolean.TRUE.equals(containsPlayer.invoke(artistHandler, sender))) {
+                sender.sendMessage(plugin.getPrefix() + Message.GIFT_DENIED_GENERIC.translate());
+                logGiftDenied(senderName, "ArtMap has force-artkit enabled and " + senderName + "is currently making an artmap.");
+                return true;
+            }
+            if (Boolean.TRUE.equals(containsPlayer.invoke(artistHandler, target))) {
+                sender.sendMessage(plugin.getPrefix() + Message.TARGET_CANNOT_RECEIVE_GIFTS_CURRENTLY.translate(targetName));
+                logGiftDenied(senderName, "ArtMap has force-artkit enabled and " + targetName + "is currently making an artmap.");
+                return true;
+            }
+        } catch (ReflectiveOperationException ignored) {
+            // ArtMap is a softdepend; skip this check if its API is unavailable.
+        }
+        return false;
+    }
+
     private ItemStack[] getStorageContents(PlayerInventory inventory) {
         //getContents also returns offhand and armor slots, which we want to avoid if possible
-        return ServerVersion.getMinorVersion() > 8 ? inventory.getStorageContents() : inventory.getContents();
+        return ServerVersion.isAtLeast(1, 9) ? inventory.getStorageContents() : inventory.getContents();
+    }
+
+    private static int parseIntOrZero(final String input) {
+        try {
+            return Integer.parseInt(input);
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    private static String capitalizeWords(final String input) {
+        if (input == null || input.isEmpty()) {
+            return input;
+        }
+        final StringBuilder result = new StringBuilder(input.length());
+        boolean capitalizeNext = true;
+        for (int i = 0; i < input.length(); i++) {
+            final char c = input.charAt(i);
+            if (c == ' ') {
+                capitalizeNext = true;
+                result.append(c);
+            } else if (capitalizeNext) {
+                result.append(Character.toTitleCase(c));
+                capitalizeNext = false;
+            } else {
+                result.append(c);
+            }
+        }
+        return result.toString();
     }
 }

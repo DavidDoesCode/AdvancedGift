@@ -22,15 +22,8 @@ import com.google.gson.JsonObject;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JsonOps;
-import lombok.AllArgsConstructor;
-import lombok.Getter;
-import lombok.ToString;
 import net.md_5.bungee.api.chat.HoverEvent;
 import net.md_5.bungee.api.chat.hover.content.Content;
-import net.minecraft.core.IRegistryCustom;
-import net.minecraft.core.component.DataComponentPatch;
-import net.minecraft.resources.RegistryOps;
-import net.minecraft.world.item.ItemStack;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -39,7 +32,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
 import java.lang.invoke.VarHandle;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -51,29 +43,33 @@ public class Reflect implements NMSInterface {
     final MethodHandle asNMSCopyMH;
     final MethodHandle getCompPatchMH;
     final DynamicOps<JsonElement> dynamicOps;
-    final Codec<DataComponentPatch> patchCodec;
-    final Codec<ItemStack> stackCodec;
+    final Codec<Object> patchCodec;
+    final Codec<Object> stackCodec;
 
     @SuppressWarnings({"unchecked"})
     public Reflect() throws Throwable {
         // Run a test on initialization to ensure nothing will break while using reflection. If anything breaks, throws an exception which the main class will catch.
+        final MethodHandles.Lookup publicLookup = MethodHandles.publicLookup();
+        final String craftPackage = Bukkit.getServer().getClass().getPackage().getName();
+
+        final Class<?> nmsItemStackClass = Class.forName("net.minecraft.world.item.ItemStack");
+        final Class<?> dataComponentPatchClass = Class.forName("net.minecraft.core.component.DataComponentPatch");
+        final Class<?> registryOpsClass = Class.forName("net.minecraft.resources.RegistryOps");
+
         // Get the method that converts a Bukkit ItemStack to a Minecraft ItemStack
-        final Class<?> classCraftItemStack = Class.forName(Bukkit.getServer().getClass().getPackage().getName() + ".inventory.CraftItemStack");
-        MethodHandles.Lookup publicLookup = MethodHandles.publicLookup();
-        MethodType CraftNMSMethodType = MethodType.methodType(ItemStack.class, org.bukkit.inventory.ItemStack.class);
-        asNMSCopyMH = publicLookup.findStatic(classCraftItemStack, "asNMSCopy", CraftNMSMethodType);
+        final Class<?> classCraftItemStack = Class.forName(craftPackage + ".inventory.CraftItemStack");
+        asNMSCopyMH = publicLookup.unreflect(classCraftItemStack.getMethod("asNMSCopy", org.bukkit.inventory.ItemStack.class));
         if (asNMSCopyMH == null) {
             throw new NoSuchMethodException("Couldn't find the method for converting Bukkit ItemStack to Minecraft ItemStack.");
         }
 
         // Get the method that returns the Minecraft registry I need
-        final Class<?> classCraftRegistry = Class.forName(Bukkit.getServer().getClass().getPackage().getName() + ".CraftRegistry");
-        MethodType RegistryMethodType = MethodType.methodType(IRegistryCustom.class);
-        MethodHandle  getRegistryMH = publicLookup.findStatic(classCraftRegistry, "getMinecraftRegistry", RegistryMethodType);
+        final Class<?> classCraftRegistry = Class.forName(craftPackage + ".CraftRegistry");
+        final MethodHandle getRegistryMH = publicLookup.unreflect(classCraftRegistry.getMethod("getMinecraftRegistry"));
         if (getRegistryMH == null) {
             throw new NoSuchMethodException("Couldn't obtain the Minecraft registry.");
         }
-        IRegistryCustom registry = (IRegistryCustom) getRegistryMH.invoke();
+        final Object registry = getRegistryMH.invoke();
 
         // Set up the dynamic ops I need from the Minecraft registry.
         MethodHandle serializationContextMH = null;
@@ -82,7 +78,7 @@ public class Reflect implements NMSInterface {
                 continue;
             }
             if (!(method.getGenericReturnType() instanceof ParameterizedType returnType) || // Not a parameterized type
-                    !returnType.getRawType().equals(RegistryOps.class)) { // Not the right return type
+                    !returnType.getRawType().equals(registryOpsClass)) { // Not the right return type
                 continue;
             }
             if (!(method.getGenericParameterTypes()[0] instanceof ParameterizedType parameterType) || // Not a parameterized type
@@ -99,13 +95,13 @@ public class Reflect implements NMSInterface {
 
         // Find the DataComponentPatch codec I need for hover event
         VarHandle patchCodecVH = null;
-        for (Field field : DataComponentPatch.class.getFields()) {
+        for (Field field : dataComponentPatchClass.getFields()) {
             if (field.getGenericType() instanceof ParameterizedType parameterizedType) {
                 if (!parameterizedType.getRawType().equals(Codec.class)) {
                     continue;
                 }
                 for (Type typeArg : parameterizedType.getActualTypeArguments()) {
-                    if (typeArg.equals(DataComponentPatch.class)) {
+                    if (typeArg.equals(dataComponentPatchClass)) {
                         patchCodecVH = publicLookup.unreflectVarHandle(field);
                         break;
                     }
@@ -115,17 +111,17 @@ public class Reflect implements NMSInterface {
         if (patchCodecVH == null) {
             throw new NoSuchFieldException("Couldn't find the DataComponentPatch codec I'm looking for.");
         }
-        patchCodec = (Codec<DataComponentPatch>) patchCodecVH.get();
+        patchCodec = (Codec<Object>) patchCodecVH.get();
 
         // Find the ItemStack codec I need for JSON string
         VarHandle stackCodecVH = null;
-        for (Field field : ItemStack.class.getFields()) {
+        for (Field field : nmsItemStackClass.getFields()) {
             if (field.getGenericType() instanceof ParameterizedType parameterizedType) {
                 if (!parameterizedType.getRawType().equals(Codec.class)) {
                     continue;
                 }
                 for (Type typeArg : parameterizedType.getActualTypeArguments()) {
-                    if (typeArg.equals(ItemStack.class)) {
+                    if (typeArg.equals(nmsItemStackClass)) {
                         stackCodecVH = publicLookup.unreflectVarHandle(field);
                         break;
                     }
@@ -135,12 +131,12 @@ public class Reflect implements NMSInterface {
         if (stackCodecVH == null) {
             throw new NoSuchFieldException("Couldn't find the ItemStack codec I'm looking for.");
         }
-        stackCodec = (Codec<ItemStack>) stackCodecVH.get();
+        stackCodec = (Codec<Object>) stackCodecVH.get();
 
         // Find the method for getting a component patch from an item stack
         MethodHandle temp = null;
-        for (Method method : ItemStack.class.getMethods()) {
-            if (method.getReturnType().equals(DataComponentPatch.class) && method.getParameterCount() == 0) {
+        for (Method method : nmsItemStackClass.getMethods()) {
+            if (method.getReturnType().equals(dataComponentPatchClass) && method.getParameterCount() == 0) {
                 temp = publicLookup.unreflect(method);
                 break;
             }
@@ -175,8 +171,8 @@ public class Reflect implements NMSInterface {
         }
     }
 
-    private ItemStack toNMS(org.bukkit.inventory.ItemStack craftItemStack) throws Throwable {
-        return (ItemStack) asNMSCopyMH.invoke(craftItemStack);
+    private Object toNMS(org.bukkit.inventory.ItemStack craftItemStack) throws Throwable {
+        return asNMSCopyMH.invoke(craftItemStack);
     }
 
     private void test() throws Throwable {
@@ -190,8 +186,8 @@ public class Reflect implements NMSInterface {
     }
 
     private JsonObject getComponents(org.bukkit.inventory.ItemStack craftItemStack) throws Throwable {
-        ItemStack nmsItemStack = toNMS(craftItemStack);
-        return (JsonObject) patchCodec.encodeStart(dynamicOps, (DataComponentPatch) getCompPatchMH.invoke(nmsItemStack))
+        Object nmsItemStack = toNMS(craftItemStack);
+        return (JsonObject) patchCodec.encodeStart(dynamicOps, getCompPatchMH.invoke(nmsItemStack))
                 .result().orElseGet(JsonObject::new);
     }
 
@@ -207,13 +203,28 @@ public class Reflect implements NMSInterface {
     /**
      * Mimics {@link net.md_5.bungee.api.chat.hover.content.Item} but with data components instead of item tags.
      */
-    @ToString
-    @Getter
-    @AllArgsConstructor
     static class Item extends Content {
         private final String id;
         private final int count;
         private final Object components;
+
+        Item(String id, int count, Object components) {
+            this.id = id;
+            this.count = count;
+            this.components = components;
+        }
+
+        public String getId() {
+            return id;
+        }
+
+        public int getCount() {
+            return count;
+        }
+
+        public Object getComponents() {
+            return components;
+        }
 
         @Override
         public HoverEvent.Action requiredAction() {

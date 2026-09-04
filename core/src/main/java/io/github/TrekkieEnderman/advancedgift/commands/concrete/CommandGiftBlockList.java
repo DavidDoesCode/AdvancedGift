@@ -71,7 +71,7 @@ public class CommandGiftBlockList extends SimpleCommand {
 
                     builder.append(BLANK_SPACE);
 
-                    if (ServerVersion.getMinorVersion() < 12) {
+                    if (!ServerVersion.isAtLeast(1, 12)) {
                         builder.append(textComponent.toLegacyText());
                     } else {
                         builder.append(textComponent);

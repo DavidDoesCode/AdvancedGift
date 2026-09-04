@@ -125,28 +125,40 @@ public class AdvancedGift extends JavaPlugin {
     }
 
     private NMSInterface initNMS() {
-        // Likely Paper. Just use reflection in this case.
-        if (ServerVersion.getNMSVersion().equalsIgnoreCase("unknown")) {
-            return getReflection();
+        // Spigot/Paper 26.2+ uses unversioned CraftBukkit packages, so load the dedicated adapter by Bukkit version.
+        if (ServerVersion.isAtLeast(26, 2)) {
+            final NMSInterface dedicated = tryLoadNMS("V26_2");
+            if (dedicated != null) {
+                return dedicated;
+            }
         }
 
-        // Tries to set up a version-dependent NMS provider instead
-        try {
-            final Class<?> classy = Class.forName("io.github.TrekkieEnderman.advancedgift.nms." +
-                    ServerVersion.getNMSVersion().toUpperCase());
-            if (NMSInterface.class.isAssignableFrom(classy)) {
-                return (NMSInterface) classy.getConstructor().newInstance();
+        // Tries to set up a version-dependent NMS provider from the CraftBukkit package name
+        if (!ServerVersion.getNMSVersion().equalsIgnoreCase("unknown")) {
+            final NMSInterface dedicated = tryLoadNMS(ServerVersion.getNMSVersion().toUpperCase());
+            if (dedicated != null) {
+                return dedicated;
             }
-        } catch (final Exception ignored) {}
+        }
 
-        // Attempts to use the reflection class only if the server is 1.21.6 or newer.
-        if ((ServerVersion.getMinorVersion() == 21 && ServerVersion.getRevisionVersion() >= 6)
-                || ServerVersion.getMinorVersion() > 21) {
+        // Paper (unversioned packages) and 1.21.6+ fall back to reflection.
+        if (ServerVersion.getNMSVersion().equalsIgnoreCase("unknown")
+                || ServerVersion.isAtLeast(1, 21, 6)) {
             return getReflection();
         }
 
         // No valid support available, return an empty interface.
         return NO_TOOLTIPS;
+    }
+
+    private NMSInterface tryLoadNMS(final String className) {
+        try {
+            final Class<?> classy = Class.forName("io.github.TrekkieEnderman.advancedgift.nms." + className);
+            if (NMSInterface.class.isAssignableFrom(classy)) {
+                return (NMSInterface) classy.getConstructor().newInstance();
+            }
+        } catch (final Throwable ignored) {}
+        return null;
     }
 
     private NMSInterface getReflection() {
@@ -168,7 +180,7 @@ public class AdvancedGift extends JavaPlugin {
             getLogger().warning(Message.OUTDATED_CONFIG.translate());
         }
 
-        if (ServerVersion.getMinorVersion() > 11) {
+        if (ServerVersion.isAtLeast(1, 12)) {
             playerDataManager = new StandardDataManager(this);
         } else {
             playerDataManager = new LegacyDataManager(this);
