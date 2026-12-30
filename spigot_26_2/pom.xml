@@ -46,13 +46,13 @@
         <dependency>
             <groupId>org.spigotmc</groupId>
             <artifactId>spigot-api</artifactId>
-            <version>26.2-R0.1-SNAPSHOT</version>
+            <version>${spigot.nms.version}</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>org.spigotmc</groupId>
             <artifactId>spigot</artifactId>
-            <version>26.2-R0.1-SNAPSHOT</version>
+            <version>${spigot.nms.version}</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
@@ -63,6 +63,8 @@
     </dependencies>
 
     <properties>
+        <!-- Oldest supported version. CI overrides this to check the newer ones. -->
+        <spigot.nms.version>26.2-R0.1-SNAPSHOT</spigot.nms.version>
         <maven.compiler.source>17</maven.compiler.source>
         <maven.compiler.target>17</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>

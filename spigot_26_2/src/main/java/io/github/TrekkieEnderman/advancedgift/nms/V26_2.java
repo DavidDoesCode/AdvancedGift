@@ -33,9 +33,21 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
 
+/**
+ * Supports 26.2, 26.3, 26.4 and 26.4.1. The server internals used here are the same in all of them, which the
+ * compatibility job in .github/workflows/release.yml checks on every release.
+ */
 public class V26_2 implements NMSInterface {
     private final DynamicOps<JsonElement> dynamicOps = CraftRegistry.getMinecraftRegistry()
             .createSerializationContext(JsonOps.INSTANCE);
+
+    public V26_2() {
+        // Fail here instead of on the first gift if a newer server changed these internals,
+        // so the plugin can fall back to reflection.
+        final ItemStack item = new ItemStack(Material.DIRT);
+        getAsJsonString(item);
+        getAsHoverEvent(item);
+    }
 
     @Override
     @NotNull public String getAsJsonString(ItemStack item) {

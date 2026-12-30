@@ -126,6 +126,7 @@ public class AdvancedGift extends JavaPlugin {
 
     private NMSInterface initNMS() {
         // Spigot/Paper 26.2+ uses unversioned CraftBukkit packages, so load the dedicated adapter by Bukkit version.
+        // V26_2 also covers 26.3, 26.4 and 26.4.1. If a newer server breaks it, reflection is tried below.
         if (ServerVersion.isAtLeast(26, 2)) {
             final NMSInterface dedicated = tryLoadNMS("V26_2");
             if (dedicated != null) {
