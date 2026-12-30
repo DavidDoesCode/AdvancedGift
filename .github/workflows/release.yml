@@ -3,6 +3,7 @@ name: Build and release
 on:
   push:
     branches: [mcv_master]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -80,6 +81,7 @@ jobs:
           diff -r "$RUNNER_TEMP/baseline" spigot_26_2/target/classes
 
   release:
+    if: github.ref == 'refs/heads/mcv_master'
     needs: [build, compatibility]
     runs-on: ubuntu-latest
     timeout-minutes: 5
